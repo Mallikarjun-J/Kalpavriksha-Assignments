@@ -168,8 +168,6 @@ void moveToHead(LRUCache *cache, Node *node)
 // Initialize cache with given capacity
 LRUCache *createCache(int capacity)
 {
-    int i;
-
     if (capacity < MIN_CAPACITY || capacity > MAX_CAPACITY)
     {
         return NULL;
@@ -186,7 +184,7 @@ LRUCache *createCache(int capacity)
     cache->head = NULL;
     cache->tail = NULL;
 
-    for (i = 0; i < HASH_SIZE; i++)
+    for (int i = 0; i < HASH_SIZE; i++)
     {
         cache->buckets[i] = NULL;
     }
@@ -302,7 +300,6 @@ void displayCache(LRUCache *cache)
 // Free all allocated memory
 void freeCache(LRUCache *cache)
 {
-    int i;
     Node *curr;
     Node *next;
 
@@ -319,7 +316,7 @@ void freeCache(LRUCache *cache)
         curr = next;
     }
 
-    for (i = 0; i < HASH_SIZE; i++)
+    for (int i = 0; i < HASH_SIZE; i++)
     {
         HashEntry *entry = cache->buckets[i];
         while (entry != NULL)
