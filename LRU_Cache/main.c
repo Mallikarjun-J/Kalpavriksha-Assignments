@@ -3,6 +3,9 @@
 #include <string.h>
 
 #define HASH_SIZE 2003
+#define MIN_CAPACITY 1
+#define MAX_CAPACITY 1000
+#define MAX_CMD_LEN 32
 #define MAX_VAL_LEN 128
 #define MAX_LINE_LEN 256
 
@@ -62,16 +65,21 @@ Node *hashGet(LRUCache *cache, int key)
     return NULL;
 }
 
-// Insert key-to-node mapping into the hash map
-void hashPut(LRUCache *cache, int key, Node *node)
+// Insert key-to-node mapping into the hash map; returns 1 on success
+int hashPut(LRUCache *cache, int key, Node *node)
 {
     int index = getHashIndex(key);
     HashEntry *entry = malloc(sizeof(HashEntry));
+    if (entry == NULL)
+    {
+        return 0;
+    }
 
     entry->key = key;
     entry->node = node;
     entry->next = cache->buckets[index];
     cache->buckets[index] = entry;
+    return 1;
 }
 
 // Remove key mapping from the hash map
@@ -160,8 +168,18 @@ void moveToHead(LRUCache *cache, Node *node)
 // Initialize cache with given capacity
 LRUCache *createCache(int capacity)
 {
-    LRUCache *cache = malloc(sizeof(LRUCache));
     int i;
+
+    if (capacity < MIN_CAPACITY || capacity > MAX_CAPACITY)
+    {
+        return NULL;
+    }
+
+    LRUCache *cache = malloc(sizeof(LRUCache));
+    if (cache == NULL)
+    {
+        return NULL;
+    }
 
     cache->capacity = capacity;
     cache->size = 0;
@@ -179,6 +197,11 @@ LRUCache *createCache(int capacity)
 // Retrieve value and update recency
 char *get(LRUCache *cache, int key)
 {
+    if (cache == NULL)
+    {
+        return NULL;
+    }
+
     Node *node = hashGet(cache, key);
 
     if (node == NULL)
@@ -193,6 +216,11 @@ char *get(LRUCache *cache, int key)
 // Insert or update key-value pair
 void put(LRUCache *cache, int key, const char *value)
 {
+    if (cache == NULL || value == NULL)
+    {
+        return;
+    }
+
     Node *existing = hashGet(cache, key);
 
     // If key exists, update value and move to MRU
@@ -205,7 +233,27 @@ void put(LRUCache *cache, int key, const char *value)
         return;
     }
 
-    // Evict least recently used item if cache is full
+    Node *newNode = malloc(sizeof(Node));
+    if (newNode == NULL)
+    {
+        fprintf(stderr, "Memory allocation failed for key %d\n", key);
+        return;
+    }
+
+    newNode->key = key;
+    strncpy(newNode->value, value, MAX_VAL_LEN - 1);
+    newNode->value[MAX_VAL_LEN - 1] = '\0';
+    newNode->prev = NULL;
+    newNode->next = NULL;
+
+    if (!hashPut(cache, key, newNode))
+    {
+        free(newNode);
+        fprintf(stderr, "Memory allocation failed for key %d\n", key);
+        return;
+    }
+
+    // Evict least recently used item only after all allocations succeed
     if (cache->size >= cache->capacity)
     {
         Node *lru = cache->tail;
@@ -219,16 +267,7 @@ void put(LRUCache *cache, int key, const char *value)
         }
     }
 
-    // Add new node at head and insert into hash map
-    Node *newNode = malloc(sizeof(Node));
-    newNode->key = key;
-    strncpy(newNode->value, value, MAX_VAL_LEN - 1);
-    newNode->value[MAX_VAL_LEN - 1] = '\0';
-    newNode->prev = NULL;
-    newNode->next = NULL;
-
     addToHead(cache, newNode);
-    hashPut(cache, key, newNode);
     cache->size++;
 
     printf("Inserted key %d\n", key);
@@ -294,16 +333,16 @@ void freeCache(LRUCache *cache)
     free(cache);
 }
 
-int main()
+int main(void)
 {
     char line[MAX_LINE_LEN];
-    char command[32];
+    char command[MAX_CMD_LEN];
     LRUCache *cache = NULL;
 
     // Read and process commands from stdin
     while (fgets(line, sizeof(line), stdin) != NULL)
     {
-        if (sscanf(line, "%s", command) != 1)
+        if (sscanf(line, "%31s", command) != 1)
         {
             continue;
         }
@@ -311,18 +350,28 @@ int main()
         if (strcmp(command, "createCache") == 0 || strcmp(command, "createcache") == 0)
         {
             int capacity = 0;
-            if (sscanf(line, "%*s %d", &capacity) == 1 && capacity > 0)
+            if (sscanf(line, "%*s %d", &capacity) == 1 &&
+                capacity >= MIN_CAPACITY && capacity <= MAX_CAPACITY)
             {
-                if (cache != NULL)
+                LRUCache *newCache = createCache(capacity);
+                if (newCache == NULL)
                 {
-                    freeCache(cache);
+                    fprintf(stderr, "Memory allocation failed while creating cache\n");
                 }
-                cache = createCache(capacity);
-                printf("Cache initialized with capacity %d\n", capacity);
+                else
+                {
+                    if (cache != NULL)
+                    {
+                        freeCache(cache);
+                    }
+                    cache = newCache;
+                    printf("Cache initialized with capacity %d\n", capacity);
+                }
             }
             else
             {
-                printf("Invalid capacity. Enter a positive number.\n");
+                printf("Invalid capacity. Enter a number between %d and %d.\n",
+                       MIN_CAPACITY, MAX_CAPACITY);
             }
         }
         else if (strcmp(command, "put") == 0)
@@ -333,7 +382,7 @@ int main()
             {
                 printf("Cache not initialized yet. Run createCache first.\n");
             }
-            else if (sscanf(line, "%*s %d %s", &key, value) == 2)
+            else if (sscanf(line, "%*s %d %127s", &key, value) == 2)
             {
                 put(cache, key, value);
             }
